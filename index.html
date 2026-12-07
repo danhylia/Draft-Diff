@@ -1,14 +1,772 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Draft Diff</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draft Diff</title>
+<meta name="claude:search" content="Informational website for Draft Diff, a League of Legends draft analysis tool that estimates team win probability for each possible champion pick. Explains the product, architecture, statistical model, how it would use Riot Games API data, policy compliance, roadmap and projected API usage. Clean technical product page with original illustrations, a draft-board mockup and an interactive crawl-time calculator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: sticky bar, split hero with a draft-board illustration, then alternating bands. Motif: a code diff, blue + for what we keep or do, red − for what we drop or never do. */
+:root{--paper:#F3F5F8;--surface:#FFFFFF;--ink:#0E1A2B;--muted:#56637A;--line:#D8DEE8;--blue:#2A62D6;--blue-soft:#E3EBFB;--red:#C73E31;--red-soft:#FBE6E3;--good:#17784F;--good-soft:#DDF2E7;--warn:#9A5E0B;--warn-soft:#F8ECD6;--display:"Bricolage Grotesque",ui-sans-serif,system-ui,sans-serif;--body:"IBM Plex Sans",ui-sans-serif,system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--paper:#0B111D;--surface:#121A2B;--ink:#E8EDF7;--muted:#9BA7BD;--line:#25324B;--blue:#7BA4FF;--blue-soft:#17233F;--red:#FF8478;--red-soft:#3A1B1D;--good:#5CCB92;--good-soft:#12301F;--warn:#E5AA55;--warn-soft:#3A2A10;color-scheme:dark}}
+:root[data-theme="dark"]{--paper:#0B111D;--surface:#121A2B;--ink:#E8EDF7;--muted:#9BA7BD;--line:#25324B;--blue:#7BA4FF;--blue-soft:#17233F;--red:#FF8478;--red-soft:#3A1B1D;--good:#5CCB92;--good-soft:#12301F;--warn:#E5AA55;--warn-soft:#3A2A10;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:76px}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.6 var(--body);-webkit-font-smoothing:antialiased}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
 </head>
-<body>
-    <h1>Draft Diff</h1>
-    <h2>League of Legends Draft Intelligence</h2>
-    <p>A statistical analysis tool designed to help players make informed champion selections using historical match data, counter-pick statistics, and team synergy.</p>
-    <p>Currently in development.</p>
+<body id="top">
+
+<style>
+.wrap{width:min(1120px,100% - 32px);margin-inline:auto}
+a{color:var(--blue)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px;border-radius:4px}
+h1,h2,h3{font-family:var(--display);letter-spacing:-.015em;text-wrap:balance;margin:0}
+h2{font-size:clamp(1.65rem,3vw,2.3rem);line-height:1.12;font-weight:700}
+h3{font-size:1.15rem;line-height:1.25;font-weight:600}
+p{margin:0}
+.lead{font-size:1.1rem;color:var(--muted);max-width:62ch}
+.eyebrow{font:500 .75rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.chip{display:inline-flex;align-items:center;gap:6px;font:500 .72rem/1 var(--mono);padding:6px 9px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);white-space:nowrap}
+.chip.good{background:var(--good-soft);border-color:transparent}.chip.warn{background:var(--warn-soft);border-color:transparent}.chip.red{background:var(--red-soft);border-color:transparent}.chip.blue{background:var(--blue-soft);border-color:transparent}
+.chip i{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+.chip.good i{color:var(--good)}.chip.warn i{color:var(--warn)}.chip.red i{color:var(--red)}.chip.blue i{color:var(--blue)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px}
+.band{padding:72px 0}
+.band.alt{background:var(--surface);border-block:1px solid var(--line)}
+.sec-head{display:grid;gap:14px;margin-bottom:36px}
+.note{font:400 .8rem/1.5 var(--mono);color:var(--muted)}
+.fb{fill:var(--blue)}.fr{fill:var(--red)}.fs{fill:var(--surface)}.fp{fill:var(--paper)}.fl{fill:var(--line)}.fm{fill:var(--muted)}.fi{fill:var(--ink)}.fbs{fill:var(--blue-soft)}.frs{fill:var(--red-soft)}
+.sb{stroke:var(--blue)}.sr{stroke:var(--red)}.sl{stroke:var(--line)}.sm{stroke:var(--muted)}.si{stroke:var(--ink)}
+.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--paper) 90%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:20px;min-height:60px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font:700 1.15rem/1 var(--display);color:var(--ink);text-decoration:none;letter-spacing:-.01em}
+.top nav{display:flex;gap:4px;overflow-x:auto;margin-left:auto;max-width:100%;scrollbar-width:none}
+.top nav a{font-size:.86rem;color:var(--muted);text-decoration:none;padding:8px 10px;border-radius:8px;white-space:nowrap}
+.top nav a:hover{color:var(--ink);background:var(--blue-soft)}
+@media (max-width:760px){.top nav{margin-left:0;flex-basis:100%;padding-bottom:6px}.bar{gap:4px}}
+</style>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="#top" aria-label="Draft Diff, back to top">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" class="fi"/><rect x="6" y="8" width="18" height="5" rx="2.5" fill="#7BA4FF"/><rect x="6" y="17" width="11" height="5" rx="2.5" fill="#FF8478"/></svg>
+      Draft Diff
+    </a>
+    <nav aria-label="Sections">
+      <a href="#request">The request</a><a href="#product">Product</a><a href="#system">System</a><a href="#model">Model</a><a href="#riot-data">Riot data</a><a href="#policy">Policy</a><a href="#projections">Projections</a><a href="#status">Status</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<style>
+.hero{padding:56px 0 64px}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,1fr);gap:48px;align-items:center}
+.hero h1{font-size:clamp(2.5rem,5.4vw,4.1rem);line-height:1.02;font-weight:700;margin:18px 0 20px}
+.hero .lead{margin-bottom:26px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:26px}
+.cta{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;align-items:center;gap:8px;font:600 .95rem/1 var(--body);padding:14px 20px;border-radius:10px;text-decoration:none;border:1px solid var(--ink);color:var(--paper);background:var(--ink)}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn:hover{transform:translateY(-1px)}
+.btn{transition:transform .15s}
+.hero-art{width:100%;height:auto;display:block;filter:drop-shadow(0 18px 30px rgba(14,26,43,.10))}
+.hero-art text{font-family:var(--mono)}
+@media (max-width:900px){.hero-grid{grid-template-columns:1fr;gap:36px}}
+</style>
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="eyebrow">League of Legends draft intelligence</span>
+      <h1>Draft with the whole board in view.</h1>
+      <p class="lead">Draft Diff estimates how each possible pick changes your team's chance to win. It weighs both full five-champion lineups instead of one lane at a time, and it shows its reasoning and its uncertainty.</p>
+      <div class="chips">
+        <span class="chip warn"><i></i>Pre-release, in development</span>
+        <span class="chip"><i></i>Synthetic demo data only</span>
+        <span class="chip"><i></i>No Riot match data used yet</span>
+      </div>
+      <div class="cta">
+        <a class="btn" href="#request">See the API key request</a>
+        <a class="btn ghost" href="#projections">Roadmap and projections</a>
+      </div>
+    </div>
+    <svg class="hero-art" viewBox="0 0 560 440" role="img" aria-labelledby="hero-t hero-d">
+      <title id="hero-t">Illustrative draft board</title>
+      <desc id="hero-d">Two columns of five champion slots, blue team on the left with an empty slot for the player's pick, red team on the right, and a split bar below showing an illustrative 52.7 percent estimated win probability for the blue team.</desc>
+      <rect x=".5" y=".5" width="559" height="439" rx="18" class="fs sl"/>
+      <text x="24" y="34" font-size="11" class="fm" letter-spacing="1.2">ILLUSTRATIVE DRAFT</text>
+      <text x="536" y="34" font-size="11" class="fm" text-anchor="end" letter-spacing="1.2">NO REAL MATCH DATA</text>
+      <!-- blue column -->
+      <g>
+        <rect x="24" y="52" width="240" height="44" rx="10" class="fbs"/>
+        <circle cx="46" cy="74" r="14" class="fb"/><rect x="40" y="68" width="12" height="12" rx="2" class="fs"/>
+        <rect x="70" y="63" width="96" height="8" rx="4" class="fi" opacity=".8"/><text x="70" y="87" font-size="10" class="fm">TOP</text>
+        <rect x="24" y="104" width="240" height="44" rx="10" class="fbs"/>
+        <circle cx="46" cy="126" r="14" class="fb"/><path d="M46 118 54 133H38Z" class="fs"/>
+        <rect x="70" y="115" width="78" height="8" rx="4" class="fi" opacity=".8"/><text x="70" y="139" font-size="10" class="fm">JUNGLE</text>
+        <rect x="24.75" y="156.75" width="238.5" height="42.5" rx="10" fill="var(--surface)" class="sb" stroke-width="1.5" stroke-dasharray="5 4"/>
+        <circle cx="46" cy="178" r="14" fill="none" class="sb" stroke-width="1.5"/><path d="M46 169 55 178 46 187 37 178Z" class="fb"/>
+        <text x="70" y="175" font-size="12" class="fi" font-weight="500">Your pick</text><text x="70" y="191" font-size="10" class="fm">MID · open</text>
+        <rect x="24" y="208" width="240" height="44" rx="10" class="fbs"/>
+        <circle cx="46" cy="230" r="14" class="fb"/><circle cx="46" cy="230" r="6" class="fs"/>
+        <rect x="70" y="219" width="88" height="8" rx="4" class="fi" opacity=".8"/><text x="70" y="243" font-size="10" class="fm">BOT</text>
+        <rect x="24" y="260" width="240" height="44" rx="10" class="fbs"/>
+        <circle cx="46" cy="282" r="14" class="fb"/><path d="M44 274h4v6h6v4h-6v6h-4v-6h-6v-4h6Z" class="fs"/>
+        <rect x="70" y="271" width="70" height="8" rx="4" class="fi" opacity=".8"/><text x="70" y="295" font-size="10" class="fm">SUPPORT</text>
+      </g>
+      <!-- red column -->
+      <g>
+        <rect x="296" y="52" width="240" height="44" rx="10" class="frs"/>
+        <circle cx="318" cy="74" r="14" class="fr"/><rect x="312" y="68" width="12" height="12" rx="2" class="fs"/>
+        <rect x="342" y="63" width="84" height="8" rx="4" class="fi" opacity=".8"/><text x="342" y="87" font-size="10" class="fm">TOP</text>
+        <rect x="296" y="104" width="240" height="44" rx="10" class="frs"/>
+        <circle cx="318" cy="126" r="14" class="fr"/><path d="M318 118 326 133H310Z" class="fs"/>
+        <rect x="342" y="115" width="100" height="8" rx="4" class="fi" opacity=".8"/><text x="342" y="139" font-size="10" class="fm">JUNGLE</text>
+        <rect x="296" y="156" width="240" height="44" rx="10" class="frs"/>
+        <circle cx="318" cy="178" r="14" class="fr"/><path d="M318 169 327 178 318 187 309 178Z" class="fs"/>
+        <rect x="342" y="167" width="74" height="8" rx="4" class="fi" opacity=".8"/><text x="342" y="191" font-size="10" class="fm">MID</text>
+        <rect x="296" y="208" width="240" height="44" rx="10" class="frs"/>
+        <circle cx="318" cy="230" r="14" class="fr"/><circle cx="318" cy="230" r="6" class="fs"/>
+        <rect x="342" y="219" width="92" height="8" rx="4" class="fi" opacity=".8"/><text x="342" y="243" font-size="10" class="fm">BOT</text>
+        <rect x="296" y="260" width="240" height="44" rx="10" class="frs"/>
+        <circle cx="318" cy="282" r="14" class="fr"/><path d="M316 274h4v6h6v4h-6v6h-4v-6h-6v-4h6Z" class="fs"/>
+        <rect x="342" y="271" width="80" height="8" rx="4" class="fi" opacity=".8"/><text x="342" y="295" font-size="10" class="fm">SUPPORT</text>
+      </g>
+      <text x="280" y="82" font-size="11" class="fm" text-anchor="middle">vs</text>
+      <!-- probability -->
+      <text x="24" y="334" font-size="11" class="fm" letter-spacing="1.2">ESTIMATED WIN PROBABILITY, BLUE SIDE</text>
+      <rect x="24" y="346" width="274" height="14" rx="7" class="fb"/>
+      <rect x="302" y="346" width="234" height="14" rx="7" class="fr"/>
+      <text x="24" y="406" font-size="34" class="fi" style="font-family:var(--display)" font-weight="700">52.7%</text>
+      <text x="536" y="388" font-size="11" class="fm" text-anchor="end">average over every legal pick</text>
+      <text x="536" y="406" font-size="11" class="fm" text-anchor="end">uncertainty reported separately</text>
+    </svg>
+  </div>
+</section>
+
+<style>
+.glance{border-block:1px solid var(--line);background:var(--surface)}
+.glance-grid{display:grid;grid-template-columns:repeat(4,1fr)}
+.glance-grid div{padding:22px 22px 22px 0;display:grid;gap:8px;align-content:start}
+.glance-grid div+div{padding-left:22px;border-left:1px solid var(--line)}
+.glance-grid strong{font:600 1.02rem/1.35 var(--body)}
+@media (max-width:900px){.glance-grid{grid-template-columns:1fr 1fr}.glance-grid div{padding:18px 16px 18px 0;border-left:0!important}.glance-grid div:nth-child(even){padding-left:16px;border-left:1px solid var(--line)!important}.glance-grid div:nth-child(n+3){border-top:1px solid var(--line)}}
+</style>
+<section class="glance" aria-label="At a glance">
+  <div class="wrap glance-grid">
+    <div><span class="eyebrow">Stage</span><strong>Development. No public release.</strong></div>
+    <div><span class="eyebrow">Riot data</span><strong>League-v4, Match-v5 and Data Dragon, read-only.</strong></div>
+    <div><span class="eyebrow">Player app</span><strong>Local-first. Makes no Riot API calls by design.</strong></div>
+    <div><span class="eyebrow">Validation</span><strong>Synthetic data so far. Nothing measured on real games yet.</strong></div>
+  </div>
+</section>
+
+<style>
+.req-grid{display:grid;grid-template-columns:1.15fr 1fr;gap:20px}
+.req-grid h3{margin-bottom:14px}
+.mark-list{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.mark-list li{display:grid;grid-template-columns:26px 1fr;gap:10px;align-items:start}
+.mark-list .g{font:500 .95rem/1 var(--mono);display:grid;place-items:center;width:26px;height:26px;border-radius:7px}
+.g.add{background:var(--blue-soft);color:var(--blue)}.g.del{background:var(--red-soft);color:var(--red)}
+.mark-list b{font-weight:600}
+.callout{margin-top:20px;padding:16px 18px;border-radius:12px;background:var(--blue-soft);font-size:.95rem}
+@media (max-width:860px){.req-grid{grid-template-columns:1fr}}
+</style>
+<section class="band" id="request">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">The request</span>
+      <h2>A personal API key for League of Legends development.</h2>
+      <p class="lead">Draft Diff is one product for one game. We are asking for a personal key to build and test the data side of the product, and we will register for a production key before any wider release.</p>
+    </div>
+    <div class="req-grid">
+      <div class="card">
+        <h3>What the key is for</h3>
+        <ul class="mark-list">
+          <li><span class="g add" aria-hidden="true">+</span><span><b>Check the client against live responses.</b> The ingestion code was written from Riot's documentation. A three-request probe will confirm field names and endpoint paths before any crawl runs.</span></li>
+          <li><span class="g add" aria-hidden="true">+</span><span><b>Collect ranked drafts across at least five patches.</b> The validation protocol needs that many patches. The development key expires every 24 hours, which interrupts long crawls.</span></li>
+          <li><span class="g add" aria-hidden="true">+</span><span><b>Refresh statistics once per patch.</b> A scheduled refresh keeps the model from drifting, and it needs a key that does not have to be regenerated daily.</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>What we are not asking for</h3>
+        <ul class="mark-list">
+          <li><span class="g del" aria-hidden="true">−</span><span><b>Other games or the Tournaments API.</b> Only League of Legends endpoints.</span></li>
+          <li><span class="g del" aria-hidden="true">−</span><span><b>A production-scale quota.</b> Crawls stay inside the key's own limits.</span></li>
+          <li><span class="g del" aria-hidden="true">−</span><span><b>Player-level data.</b> Player identifiers are discarded when matches are parsed.</span></li>
+          <li><span class="g del" aria-hidden="true">−</span><span><b>A key inside the app.</b> Players never need one, and none ships in any build.</span></li>
+        </ul>
+      </div>
+    </div>
+    <p class="callout">Paid features do not exist yet. Any paid tier waits for product registration and Riot's written approval.</p>
+  </div>
+</section>
+
+<style>
+.eng-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-bottom:56px}
+.eng{display:grid;gap:14px;align-content:start}
+.eng svg{width:56px;height:56px}
+.eng p{color:var(--muted);font-size:.95rem}
+.eng .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.mock{border:1px solid var(--line);border-radius:16px;background:var(--paper);overflow:hidden}
+.mock-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line);background:var(--surface)}
+.mock-top b{font:600 .95rem var(--body)}
+.mock-scroll{overflow-x:auto}
+.mock table{width:100%;border-collapse:collapse;min-width:720px;font-size:.92rem}
+.mock th{font:500 .7rem/1.2 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:left;padding:12px 18px;border-bottom:1px solid var(--line)}
+.mock td{padding:13px 18px;border-bottom:1px solid var(--line);background:var(--surface);vertical-align:middle}
+.mock tr:last-child td{border-bottom:0}
+.mock .num{font:500 .92rem var(--mono);font-variant-numeric:tabular-nums}
+.pp-pos{color:var(--blue)}.pp-neg{color:var(--red)}
+.mock .nm{font-weight:600}
+.meter{display:block;width:100%;min-width:90px;height:8px;border-radius:4px;background:var(--blue-soft);overflow:hidden;margin-top:6px}
+.meter span{display:block;height:100%;background:var(--blue);border-radius:4px}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font:400 .72rem/1 var(--mono);padding:5px 7px;border-radius:6px;background:var(--paper);border:1px solid var(--line)}
+.mock-foot{padding:12px 18px;background:var(--surface);border-top:1px solid var(--line)}
+@media (max-width:900px){.eng-grid{grid-template-columns:1fr}}
+</style>
+<section class="band alt" id="product">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">Product</span>
+      <h2>Three systems, one question: which pick helps most?</h2>
+      <p class="lead">Traditional counter-pick tools compare one champion against one opponent. Draft Diff scores the full lineup on both sides, then ranks the champions you are allowed to pick.</p>
+    </div>
+    <div class="eng-grid">
+      <article class="card eng">
+        <svg viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="14" class="fbs"/><rect x="12" y="30" width="7" height="14" rx="2" class="fb" opacity=".45"/><rect x="24.5" y="22" width="7" height="22" rx="2" class="fb" opacity=".7"/><rect x="37" y="12" width="7" height="32" rx="2" class="fb"/></svg>
+        <div class="row"><h3>Probability engine</h3><span class="chip good"><i></i>Built</span></div>
+        <p>A single regularized model scores champions in role, lane matchups, ally synergy and team composition together, so overlapping evidence is never counted twice.</p>
+      </article>
+      <article class="card eng">
+        <svg viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="14" class="fbs"/><rect x="11" y="13" width="34" height="7" rx="3.5" class="fb"/><rect x="11" y="25" width="25" height="7" rx="3.5" class="fb" opacity=".7"/><rect x="11" y="37" width="16" height="7" rx="3.5" class="fb" opacity=".45"/></svg>
+        <div class="row"><h3>Recommendation engine</h3><span class="chip good"><i></i>Built, manual input</span></div>
+        <p>Ranks every legal champion by its estimated effect on the team's win probability, with the reasons behind each rank and flags for thin data.</p>
+      </article>
+      <article class="card eng">
+        <svg viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" rx="14" class="frs"/><path d="M14 22v-8h8M34 14h8v8M42 34v8h-8M22 42h-8v-8" fill="none" class="sr" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M17 39 39 17" class="sr" stroke-width="3" stroke-linecap="round"/></svg>
+        <div class="row"><h3>Draft recognition</h3><span class="chip red"><i></i>Disabled</span></div>
+        <p>Reading champion select automatically is off. It needs a code switch and an environment switch, and neither is set until Riot confirms in writing that it is allowed.</p>
+      </article>
+    </div>
+
+    <div class="mock" role="group" aria-label="Mockup of the recommendation table">
+      <div class="mock-top">
+        <b>Recommendations for your open mid slot</b>
+        <span class="chip warn"><i></i>Mockup: fictional champions, made-up numbers</span>
+      </div>
+      <div class="mock-scroll">
+        <table>
+          <thead><tr><th>Rank</th><th>Pick</th><th style="min-width:150px">Win probability</th><th>Change vs. average pick</th><th>Data behind it</th><th>Why</th></tr></thead>
+          <tbody>
+            <tr><td class="num">1</td><td class="nm">Ostrel</td><td><span class="num">54.8%</span><span class="meter"><span style="width:54.8%"></span></span></td><td class="num pp-pos">+2.1 pp</td><td><span class="chip good"><i></i>Large sample</span></td><td><div class="tags"><span class="tag">Lane counter</span><span class="tag">Frontline</span></div></td></tr>
+            <tr><td class="num">2</td><td class="nm">Marwick</td><td><span class="num">53.9%</span><span class="meter"><span style="width:53.9%"></span></span></td><td class="num pp-pos">+1.2 pp</td><td><span class="chip good"><i></i>Large sample</span></td><td><div class="tags"><span class="tag">Fills damage gap</span></div></td></tr>
+            <tr><td class="num">3</td><td class="nm">Tessaly</td><td><span class="num">53.4%</span><span class="meter"><span style="width:53.4%"></span></span></td><td class="num pp-pos">+0.7 pp</td><td><span class="chip warn"><i></i>Low data</span></td><td><div class="tags"><span class="tag">Safe blind pick</span></div></td></tr>
+            <tr><td class="num">4</td><td class="nm">Brannoch</td><td><span class="num">52.6%</span><span class="meter"><span style="width:52.6%"></span></span></td><td class="num pp-neg">−0.1 pp</td><td><span class="chip good"><i></i>Large sample</span></td><td><div class="tags"><span class="tag">Strong ally synergy</span></div></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="mock-foot note">pp = percentage points against the pick-rate-weighted average of all legal picks. Tags come from fixed rules and are not calibrated probabilities.</div>
+    </div>
+  </div>
+</section>
+
+<style>
+.flow{list-style:none;margin:0 0 44px;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:28px 30px;counter-reset:step}
+.flow li{position:relative;counter-increment:step;display:grid;gap:10px;align-content:start}
+.flow li::before{content:counter(step);font:500 .75rem/1 var(--mono);color:var(--muted)}
+.flow li:not(:nth-child(3n)):not(:last-child)::after{content:"";position:absolute;right:-22px;top:50%;width:14px;height:14px;border-top:2px solid var(--muted);border-right:2px solid var(--muted);transform:translateY(-50%) rotate(45deg) scale(.7)}
+.flow .card{display:grid;gap:10px;height:100%}
+.flow svg{width:34px;height:34px}
+.flow p{color:var(--muted);font-size:.92rem}
+.flow .gated{border-style:dashed}
+.spec{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.spec div{padding:18px 20px;display:grid;gap:6px;background:var(--surface)}
+.spec div+div{border-left:1px solid var(--line)}
+.spec span{font-size:.92rem;color:var(--muted)}
+@media (max-width:900px){.flow{grid-template-columns:1fr}.flow li:not(:last-child)::after{right:auto;left:22px;top:auto;bottom:-22px;transform:rotate(135deg) scale(.7)}.spec{grid-template-columns:1fr 1fr}.spec div:nth-child(3){border-left:0}.spec div:nth-child(n+3){border-top:1px solid var(--line)}}
+</style>
+<section class="band" id="system">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">System</span>
+      <h2>From Riot's public data to a local ranking.</h2>
+      <p class="lead">Riot's API is touched in one place only: a rate-limited crawler on the developer's computer. Everything after that happens offline.</p>
+    </div>
+    <ol class="flow">
+      <li><div class="card">
+        <svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" fill="none" class="sb" stroke-width="2"/><ellipse cx="17" cy="17" rx="6" ry="15" fill="none" class="sb" stroke-width="2"/><path d="M3 17h28" class="sb" stroke-width="2"/></svg>
+        <h3>Riot APIs</h3><p>League-v4 for a seed sample, Match-v5 for drafts and outcomes, Data Dragon for the champion roster. Read-only.</p></div></li>
+      <li><div class="card">
+        <svg viewBox="0 0 34 34" aria-hidden="true"><rect x="3" y="6" width="28" height="22" rx="5" fill="none" class="sb" stroke-width="2"/><path d="M9 14l5 3-5 3M17 21h8" fill="none" class="sb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <h3>Rate-limited crawler</h3><p>Runs on the owner's machine. Stays under the key's limits, resumes after any stop, and halts on an auth error.</p></div></li>
+      <li><div class="card">
+        <svg viewBox="0 0 34 34" aria-hidden="true"><path d="M4 8h26l-9 10v9l-8-4v-5Z" fill="none" class="sb" stroke-width="2" stroke-linejoin="round"/></svg>
+        <h3>Parser</h3><p>Keeps champions, roles, outcome and patch. Player ids, Riot ids and summoner names are dropped here.</p></div></li>
+      <li><div class="card">
+        <svg viewBox="0 0 34 34" aria-hidden="true"><ellipse cx="17" cy="9" rx="12" ry="5" fill="none" class="sb" stroke-width="2"/><path d="M5 9v16c0 2.8 5.4 5 12 5s12-2.2 12-5V9M5 17c0 2.8 5.4 5 12 5s12-2.2 12-5" fill="none" class="sb" stroke-width="2"/></svg>
+        <h3>Local SQLite file</h3><p>One file with checksummed migrations. Real and synthetic data are kept in separate databases and never mixed.</p></div></li>
+      <li><div class="card">
+        <svg viewBox="0 0 34 34" aria-hidden="true"><path d="M4 28 12 16l6 6 12-16" fill="none" class="sb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="30" cy="6" r="2.5" class="fb"/></svg>
+        <h3>Model training</h3><p>A joint regularized logistic fit, validated on patches the model has never seen.</p></div></li>
+      <li><div class="card">
+        <svg viewBox="0 0 34 34" aria-hidden="true"><rect x="5" y="4" width="24" height="26" rx="4" fill="none" class="sb" stroke-width="2"/><path d="M10 11h14M10 17h14M10 23h8" class="sb" stroke-width="2" stroke-linecap="round"/></svg>
+        <h3>Model bundle to app</h3><p>A plain JSON bundle, never a pickle, loaded by the desktop app. Ranking runs on the player's machine.</p></div></li>
+    </ol>
+    <div class="card gated" style="margin-bottom:36px;display:grid;gap:8px">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><h3>Draft capture (separate branch, off)</h3><span class="chip red"><i></i>Gated by Riot</span></div>
+      <p style="color:var(--muted);font-size:.95rem">Reading champion select would feed picks into the app. The code is an unimplemented stub behind two switches, and a test fails if any screen-capture or input-automation library is imported. Detections below 90% confidence would never be used without the player confirming them.</p>
+    </div>
+    <div class="spec">
+      <div><span class="eyebrow">Language</span><strong>Python 3.12+</strong><span>One-directional layers: data, draft, model, ui.</span></div>
+      <div><span class="eyebrow">Modelling</span><strong>NumPy, pandas, SciPy, scikit-learn</strong><span>Regularized logistic regression.</span></div>
+      <div><span class="eyebrow">Storage</span><strong>SQLite, JSON bundles</strong><span>Local-first. No server and no hosting bill.</span></div>
+      <div><span class="eyebrow">Speed</span><strong>47 ms median, demo roster</strong><span>400 scenarios. Target is under 500 ms. Not yet measured on player hardware.</span></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.model-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:36px;align-items:start}
+.wf{width:100%;height:auto;display:block}
+.wf text{font-family:var(--body);font-size:13px;fill:var(--ink)}
+.wf .ax{font-family:var(--mono);font-size:11px;fill:var(--muted)}
+.wf .val{font-family:var(--mono);font-size:12px}
+.pts{list-style:none;margin:0;padding:0;display:grid;gap:16px}
+.pts li{padding-left:18px;position:relative;color:var(--muted)}
+.pts li::before{content:"";position:absolute;left:0;top:.62em;width:8px;height:2px;background:var(--blue)}
+.pts b{color:var(--ink);font-weight:600}
+.proto{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:40px}
+.proto .card{padding:18px;display:grid;gap:6px;align-content:start}
+.proto p{font-size:.9rem;color:var(--muted)}
+.splitbar{display:flex;gap:2px;height:28px;margin:6px 0 8px}
+.splitbar span{display:grid;place-items:center;font:500 .72rem/1 var(--mono);color:#fff;border-radius:4px}
+@media (max-width:900px){.model-grid{grid-template-columns:1fr}.proto{grid-template-columns:1fr 1fr}}
+@media (max-width:560px){.proto{grid-template-columns:1fr}}
+</style>
+<section class="band alt" id="model">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">Model</span>
+      <h2>Every ranking can be taken apart.</h2>
+      <p class="lead">The estimate is a sum of named terms. Each candidate pick is explained by the same terms, and they add up to the number on screen.</p>
+    </div>
+    <div class="model-grid">
+      <figure style="margin:0" class="card">
+        <figcaption style="margin-bottom:14px"><b style="font-family:var(--display);font-size:1.05rem">Why one pick ranks first</b><br><span class="note">Illustrative breakdown for "Ostrel" in the mockup above, in percentage points from even odds.</span></figcaption>
+        <svg class="wf" viewBox="0 0 640 296" role="img" aria-labelledby="wf-t wf-d">
+          <title id="wf-t">Illustrative win probability breakdown</title>
+          <desc id="wf-d">Starting at 50 percent, side adds 0.8 points, champion in role adds 2.6, lane matchup adds 1.1, ally synergy subtracts 0.6 and team composition adds 0.9, for a total of 54.8 percent.</desc>
+          <g class="ax" text-anchor="middle">
+            <text x="262.5" y="30" class="ax">50%</text><text x="375" y="30" class="ax">52%</text><text x="487.5" y="30" class="ax">54%</text><text x="600" y="30" class="ax">56%</text>
+          </g>
+          <g class="sl" stroke-width="1"><line x1="375" y1="40" x2="375" y2="282"/><line x1="487.5" y1="40" x2="487.5" y2="282"/><line x1="600" y1="40" x2="600" y2="282"/></g>
+          <line x1="262.5" y1="40" x2="262.5" y2="282" class="sm" stroke-width="1"/>
+          <g text-anchor="end"><text x="140" y="75">Side</text><text x="140" y="113">Champion in role</text><text x="140" y="151">Lane matchup</text><text x="140" y="189">Ally synergy</text><text x="140" y="227">Team composition</text><text x="140" y="270" style="font-weight:600">Estimated result</text></g>
+          <rect x="262.5" y="58" width="45" height="22" rx="4" class="fb"/>
+          <rect x="307.5" y="96" width="146.25" height="22" rx="4" class="fb"/>
+          <rect x="453.75" y="134" width="61.9" height="22" rx="4" class="fb"/>
+          <rect x="481.9" y="172" width="33.7" height="22" rx="4" class="fr"/>
+          <rect x="481.9" y="210" width="50.6" height="22" rx="4" class="fb"/>
+          <rect x="262.5" y="253" width="270" height="22" rx="4" class="fi" opacity=".85"/>
+          <g class="val" fill="var(--ink)">
+            <text x="316" y="74" style="font-family:var(--mono);font-size:12px">+0.8</text>
+            <text x="462" y="112" style="font-family:var(--mono);font-size:12px">+2.6</text>
+            <text x="524" y="150" style="font-family:var(--mono);font-size:12px">+1.1</text>
+            <text x="524" y="188" style="font-family:var(--mono);font-size:12px">−0.6</text>
+            <text x="541" y="226" style="font-family:var(--mono);font-size:12px">+0.9</text>
+            <text x="541" y="269" style="font-family:var(--mono);font-size:12px;font-weight:500">54.8%</text>
+          </g>
+        </svg>
+        <p class="note" style="margin-top:10px">Blue bars raise the estimate and the red bar lowers it. Real figures are local-slope approximations of the model's log-odds terms, and the interface labels them that way.</p>
+      </figure>
+      <ul class="pts">
+        <li><b>Fitted jointly.</b> Raw win rates are never added together, which would count correlated evidence twice.</li>
+        <li><b>Symmetric by construction.</b> Swap the two teams and the estimates flip exactly. Tests check this on random and fitted parameters.</li>
+        <li><b>Thin data shrinks to neutral.</b> Champions with too few games get a zero effect, so off-meta picks show small, flagged estimates instead of extreme noisy ones.</li>
+        <li><b>Partial drafts are simulated.</b> Unknown picks are sampled from role-conditional pick rates. Every candidate faces the same scenarios, so gaps between them are not sampling noise.</li>
+        <li><b>Uncertainty has its own column.</b> Draft spread (what is still unknown) and model spread (estimation noise) are reported apart from the probability. The interval does not cover patch drift, and the interface says so.</li>
+        <li><b>No language model in the loop.</b> Explanations are computed from the fitted terms.</li>
+      </ul>
+    </div>
+    <div class="proto">
+      <div class="card"><span class="eyebrow">Validation 1</span><h3>Split by patch</h3><div class="splitbar" role="img" aria-label="Ten patches split into train 6, tune 1, calibrate 1, test 2"><span style="flex:6;background:var(--blue)">TRAIN 6</span><span style="flex:1;background:#5B7FA8">1</span><span style="flex:1;background:#7A6BB0">1</span><span style="flex:2;background:#B4582F">TEST 2</span></div><p>Training always precedes testing in time. Leakage checks assert no overlap.</p></div>
+      <div class="card"><span class="eyebrow">Validation 2</span><h3>Beat four baselines</h3><p>Constant 50%, side only, champion in role, and smoothed aggregates. Paired bootstrap intervals show whether any gain is real.</p></div>
+      <div class="card"><span class="eyebrow">Validation 3</span><h3>Test set touched once</h3><p>Log loss, Brier score, AUC and calibration are reported from a single pass over held-out patches.</p></div>
+      <div class="card"><span class="eyebrow">Claims</span><h3>No accuracy claim yet</h3><p>Accuracy will be discussed only when measured on held-out real patches. Synthetic results are never presented as an expectation.</p></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.dg{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px;margin-bottom:20px}
+.tbl{width:100%;border-collapse:collapse;font-size:.92rem}
+.tbl th{font:500 .7rem/1.2 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:left;padding:0 12px 10px 0;border-bottom:1px solid var(--line)}
+.tbl td{padding:14px 12px 14px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl code,.diff code{font:500 .85rem var(--mono)}
+.tbl-wrap{overflow-x:auto}
+.tbl-wrap .tbl{min-width:520px}
+.diff{border:1px solid var(--line);border-radius:14px;overflow:hidden;font:400 .84rem/1.5 var(--mono);background:var(--surface)}
+.diff .hunk{padding:8px 14px;background:var(--paper);color:var(--muted);border-bottom:1px solid var(--line)}
+.diff .ln{display:grid;grid-template-columns:34px 1fr;padding:6px 14px 6px 0}
+.diff .ln span:first-child{text-align:center;font-weight:500}
+.diff .add{background:var(--blue-soft)}.diff .add span:first-child{color:var(--blue)}
+.diff .del{background:var(--red-soft)}.diff .del span:first-child{color:var(--red)}
+.diff .hunk+.ln{padding-top:8px}
+.conduct{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.conduct ul{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:10px;color:var(--muted);font-size:.94rem}
+.conduct li{padding-left:18px;position:relative}
+.conduct li::before{content:"";position:absolute;left:0;top:.7em;width:8px;height:2px;background:var(--blue)}
+.conduct b{color:var(--ink);font-weight:600}
+@media (max-width:900px){.dg,.conduct{grid-template-columns:1fr}}
+</style>
+<section class="band" id="riot-data">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">Riot data</span>
+      <h2>What we call, what we keep, what we drop.</h2>
+      <p class="lead">The crawler asks for ranked solo and duo drafts only, stores the draft and the result, and forgets who played.</p>
+    </div>
+    <div class="dg">
+      <div class="card tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>Source</th><th>Used for</th><th>Pattern</th></tr></thead>
+          <tbody>
+            <tr><td><code>League-v4</code></td><td>Choosing a seed sample of ranked players in a few tiers of one region.</td><td>A few calls per crawl.</td></tr>
+            <tr><td><code>Match-v5</code></td><td>Match ids for each seed, then the match itself: ten champions, roles, winner, patch.</td><td>About one request per match. Bulk of all traffic.</td></tr>
+            <tr><td><code>Data Dragon</code></td><td>Champion ids, names and a coarse kit profile for the roster.</td><td>Static files, fetched once per patch.</td></tr>
+            <tr><td><code>Summoner-v4</code></td><td>Fallback only, if league entries do not carry a player id.</td><td>Used only if the probe shows it is needed.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="diff" role="group" aria-label="Fields kept and discarded">
+        <div class="hunk">@@ Match-v5 payload → stored row @@</div>
+        <div class="ln add"><span>+</span><span>champion id × 10, five per team</span></div>
+        <div class="ln add"><span>+</span><span>team side and assigned role</span></div>
+        <div class="ln add"><span>+</span><span>winner, start time, duration, patch</span></div>
+        <div class="ln add"><span>+</span><span>queue 420 only (Ranked Solo/Duo)</span></div>
+        <div class="ln del"><span>−</span><span>player ids</span></div>
+        <div class="ln del"><span>−</span><span>Riot ids and summoner names</span></div>
+        <div class="ln del"><span>−</span><span>every other payload field</span></div>
+        <div class="hunk">@@ crawl bookkeeping @@</div>
+        <div class="ln add"><span>+</span><span>seed player ids, only to resume a stopped crawl</span></div>
+        <div class="ln del"><span>−</span><span>seed ids removed afterwards by a purge command; a test checks none remain</span></div>
+      </div>
+    </div>
+    <div class="conduct">
+      <div class="card">
+        <h3>How the client behaves</h3>
+        <ul>
+          <li><b>Two windows enforced.</b> A sliding-window limiter applies 20 per second and 100 per 120 seconds with a 10% margin, and adopts whatever limits Riot reports in response headers.</li>
+          <li><b>Stops when told to.</b> A 429 pauses for the Retry-After period. Server errors back off. A 401 or 403 ends the run.</li>
+          <li><b>Budgets on every crawl.</b> Request, time and match-count limits plus a consecutive-failure stop prevent hammering the API.</li>
+          <li><b>Nothing is lost on interruption.</b> Progress lives in SQLite, so an expired key or Ctrl-C resumes cleanly.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>How the key is handled</h3>
+        <ul>
+          <li><b>Header only.</b> The key is sent in the request header and appears in no URL, log line, error message, object display or database row. Tests assert each of these.</li>
+          <li><b>Never in code.</b> It is read from an environment variable or a git-ignored file. A test scans the repository for key-shaped strings.</li>
+          <li><b>Never in a build.</b> The player app contains no key and makes no calls to Riot's web API.</li>
+          <li><b>Sampling caveat.</b> The dataset is recent ranked games of the seeded players, so the seed tier is a proxy for rank and not anyone's rank at match time.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.pol-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:36px}
+.pol{padding:18px;display:grid;gap:10px;align-content:start}
+.pol h3{font-size:1rem}
+.pol p{font-size:.9rem;color:var(--muted)}
+.ask{display:grid;grid-template-columns:1fr 1.6fr;gap:28px;align-items:start;padding:26px}
+.ask ol{margin:0;padding:0;list-style:none;display:grid;gap:14px;counter-reset:q}
+.ask li{counter-increment:q;display:grid;grid-template-columns:30px 1fr;gap:10px}
+.ask li::before{content:counter(q);font:500 .85rem/1 var(--mono);display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--blue-soft);color:var(--blue)}
+@media (max-width:1000px){.pol-grid{grid-template-columns:1fr 1fr}.ask{grid-template-columns:1fr}}
+@media (max-width:560px){.pol-grid{grid-template-columns:1fr}}
+</style>
+<section class="band alt" id="policy">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">Policy</span>
+      <h2>Built to stay inside Riot's rules.</h2>
+      <p class="lead">Policy decisions are made at the start of each phase, and anything Riot has not confirmed stays switched off.</p>
+    </div>
+    <div class="pol-grid">
+      <article class="card pol"><span class="chip blue"><i></i>Registering</span><h3>Product registration</h3><p>This site accompanies our Developer Portal registration for one product, Draft Diff.</p></article>
+      <article class="card pol"><span class="chip good"><i></i>Committed</span><h3>One product, one game</h3><p>The key would serve Draft Diff and League of Legends only.</p></article>
+      <article class="card pol"><span class="chip good"><i></i>Tested</span><h3>Key security</h3><p>The key stays on the developer's machine and travels only in a request header over HTTPS. It is never in code or a shipped binary.</p></article>
+      <article class="card pol"><span class="chip good"><i></i>Committed</span><h3>Riot intellectual property</h3><p>Original artwork only. No Riot logos, champion art or game assets appear on this site or in the mockups.</p></article>
+      <article class="card pol"><span class="chip good"><i></i>Built in</span><h3>Game integrity</h3><p>The tool never automates input or picks for a player. Draft capture is disabled and gated.</p></article>
+      <article class="card pol"><span class="chip warn"><i></i>Planned</span><h3>Free tier and monetization</h3><p>Phase 6 requires a free tier that stays useful. No paid feature is built, and none starts before Riot's written approval.</p></article>
+      <article class="card pol"><span class="chip good"><i></i>Built in</span><h3>Player privacy</h3><p>Player identifiers are discarded at parse time. Names in champion select would appear as Ally 1 to Ally 4.</p></article>
+      <article class="card pol"><span class="chip good"><i></i>Shown</span><h3>Required notice</h3><p>Riot's disclaimer appears in this page's footer and will appear in the app.</p></article>
+    </div>
+    <div class="card ask">
+      <div>
+        <span class="eyebrow">Open questions for Riot</span>
+        <h3 style="margin-top:10px">Three answers we need in writing.</h3>
+        <p style="color:var(--muted);margin-top:10px;font-size:.95rem">Live features and paid features stay off until Riot answers.</p>
+      </div>
+      <ol>
+        <li><span><b>Champion select.</b> Is reading it allowed, and by which route: the League Client API or screen capture?</span></li>
+        <li><span><b>Win-probability estimates.</b> Is a draft win-probability estimate outside Riot's restriction on MMR or ELO calculators?</span></li>
+        <li><span><b>Paid tier.</b> What would a transformative paid tier need for Riot's approval?</span></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<style>
+.prog{margin:0 0 8px}
+.seg{display:flex;gap:2px;height:28px}
+.seg span{flex:1;display:grid;place-items:center;font:500 .75rem/1 var(--mono);border-radius:4px}
+.s-done{background:var(--good);color:#fff}.s-prog{background:var(--blue);color:#fff}.s-block{background:var(--warn);color:#fff}.s-gate{background:var(--red);color:#fff}.s-none{background:var(--line);color:var(--ink)}
+:root[data-theme="dark"] .s-done,:root[data-theme="dark"] .s-prog,:root[data-theme="dark"] .s-block,:root[data-theme="dark"] .s-gate{color:#0B111D}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .s-done,:root:not([data-theme="light"]) .s-prog,:root:not([data-theme="light"]) .s-block,:root:not([data-theme="light"]) .s-gate{color:#0B111D}}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 30px;font-size:.84rem;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.rail{list-style:none;margin:0;padding:0;display:grid;gap:0;position:relative}
+.rail li{display:grid;grid-template-columns:44px 1fr;gap:14px;padding-bottom:22px;position:relative}
+.rail li:not(:last-child)::before{content:"";position:absolute;left:21px;top:36px;bottom:0;width:2px;background:var(--line)}
+.rail .nd{width:44px;height:36px;display:grid;place-items:center;font:500 .8rem/1 var(--mono);border-radius:10px}
+.rail .body{display:grid;gap:6px}
+.rail .t{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.rail p{color:var(--muted);font-size:.94rem;max-width:68ch}
+.rail .dep{font:400 .78rem/1.4 var(--mono);color:var(--muted)}
+</style>
+<section class="band" id="projections">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">Projections</span>
+      <h2>Where the project goes, and how much of Riot's API it will use.</h2>
+      <p class="lead">Seven phases, two of them gated on Riot. The roadmap below carries no calendar dates, because Phases 4 and 6 depend on Riot's answers and Phase 3 depends on what real data shows.</p>
+    </div>
+    <div class="prog" role="img" aria-label="Seven phases: 0 and 1 done, 2 in progress, 3 blocked by phase 2, 4 gated by Riot, 5 not started, 6 gated by Riot and legal review">
+      <div class="seg"><span class="s-done">0</span><span class="s-done">1</span><span class="s-prog">2</span><span class="s-block">3</span><span class="s-gate">4</span><span class="s-none">5</span><span class="s-gate">6</span></div>
+    </div>
+    <div class="legend" aria-hidden="true"><span><i style="background:var(--good)"></i>Done</span><span><i style="background:var(--blue)"></i>In progress</span><span><i style="background:var(--warn)"></i>Blocked by earlier phase</span><span><i style="background:var(--red)"></i>Gated by Riot</span><span><i style="background:var(--line)"></i>Not started</span></div>
+    <ol class="rail">
+      <li><span class="nd s-done">0</span><div class="body"><div class="t"><h3>Policy review and scaffold</h3><span class="chip good"><i></i>Done</span></div><p>Riot policy findings, a gate checklist, repository layout and secret-safe configuration.</p></div></li>
+      <li><span class="nd s-done">1</span><div class="body"><div class="t"><h3>Manual simulator on synthetic data</h3><span class="chip good"><i></i>Done, awaiting review</span></div><p>Probability model, ranking, explanations, a manual draft interface and 184 passing tests, all on fictional champions.</p></div></li>
+      <li><span class="nd s-prog">2</span><div class="body"><div class="t"><h3>Real data ingestion</h3><span class="chip blue"><i></i>Built, live check pending</span></div><p>Rate-limited client, parser, roster loader and resumable crawler with 87 offline tests. Not yet run against the live API.</p><span class="dep">Needs: a key that lets the first crawl and probe run.</span></div></li>
+      <li><span class="nd s-block">3</span><div class="body"><div class="t"><h3>Model on real data</h3><span class="chip warn"><i></i>Blocked by Phase 2</span></div><p>Refit under the same patch-split protocol, test extra interactions and player proficiency one at a time, and publish a model card for real data.</p><span class="dep">Needs: at least five patches of real drafts.</span></div></li>
+      <li><span class="nd s-gate">4</span><div class="body"><div class="t"><h3>Live draft capture</h3><span class="chip red"><i></i>Gated by Riot</span></div><p>Local processing, frames discarded, champion-select region only, manual correction for low-confidence slots. Never automates input.</p><span class="dep">Needs: Riot's written answers to the open questions.</span></div></li>
+      <li><span class="nd s-none">5</span><div class="body"><div class="t"><h3>Desktop packaging and updates</h3><span class="chip"><i></i>Not started</span></div><p>Signed installers, signed model and data updates, crash-safe local storage, continuous integration on Windows and macOS.</p></div></li>
+      <li><span class="nd s-gate">6</span><div class="body"><div class="t"><h3>Commercial launch</h3><span class="chip red"><i></i>Gated by Riot and legal</span></div><p>Production key, a free tier that stays useful, a paid tier agreed with Riot, privacy policy and a support process.</p><span class="dep">Needs: Riot's written approval before any charging.</span></div></li>
+    </ol>
+  </div>
+</section>
+
+<style>
+.calc{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:20px;align-items:start}
+.ctrl{display:grid;gap:20px}
+.ctrl label{display:grid;gap:8px;font-size:.92rem;font-weight:500}
+.ctrl .rv{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.ctrl output{font:500 .95rem var(--mono);font-variant-numeric:tabular-nums}
+.ctrl input[type=range]{width:100%;accent-color:var(--blue)}
+.ctrl input[type=number]{font:500 .95rem var(--mono);padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);width:100%}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-top:6px}
+.tiles div{padding:14px;display:grid;gap:4px;background:var(--paper)}
+.tiles div+div{border-left:1px solid var(--line)}
+.tiles .v{font:600 1.2rem/1.1 var(--display);white-space:nowrap}
+.chart-card{padding:22px;position:relative}
+.chart-card h3{margin-bottom:2px}
+.chart-wrap{position:relative;margin-top:10px}
+#chart{width:100%;height:auto;display:block}
+#chart text{font-family:var(--mono);font-size:11px;fill:var(--muted)}
+#chart .bar{cursor:pointer}
+#chart .bar:hover path,#chart .bar:focus path{filter:brightness(1.12)}
+#chart .bar:focus{outline:none}
+#chart .bar:focus-visible path{stroke:var(--ink);stroke-width:2}
+#tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--paper);padding:8px 10px;border-radius:8px;font:400 .78rem/1.4 var(--mono);white-space:nowrap;transform:translate(-50%,-100%);opacity:0;transition:opacity .12s;z-index:2}
+#tip b{display:block;font:600 .95rem var(--body)}
+.tglb{margin-top:12px;font:500 .82rem var(--body);background:transparent;border:1px solid var(--line);color:var(--ink);padding:8px 12px;border-radius:8px;cursor:pointer}
+#dtab{margin-top:12px;max-height:280px;overflow:auto}
+#dtab table{width:100%;border-collapse:collapse;font:400 .85rem var(--mono);font-variant-numeric:tabular-nums}
+#dtab th,#dtab td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line)}
+#dtab th{color:var(--muted);font-weight:500}
+.foot-tbl{margin-top:20px}
+@media (max-width:900px){.calc{grid-template-columns:1fr}}
+@media (max-width:480px){.tiles{grid-template-columns:1fr}.tiles div+div{border-left:0;border-top:1px solid var(--line)}}
+</style>
+<section class="band alt" aria-labelledby="calc-h">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">Projected API usage</span>
+      <h2 id="calc-h">How long a crawl takes inside the key's limits.</h2>
+      <p class="lead">The crawler never runs above 90% of the key's request limit. Adjust the sample size to see the projected running time. The defaults match the documented development-key limit of 100 requests per two minutes.</p>
+    </div>
+    <div class="calc">
+      <div class="card ctrl">
+        <label for="mpp"><span class="rv"><span>Matches per patch</span><output id="mpp-o" for="mpp">4,000</output></span><input id="mpp" type="range" min="1000" max="10000" step="500" value="4000"></label>
+        <label for="pts"><span class="rv"><span>Patches selected</span><output id="pts-o" for="pts">5</output></span><input id="pts" type="range" min="1" max="10" step="1" value="5"></label>
+        <label for="lim"><span>Key limit, requests per 2 minutes</span><input id="lim" type="number" min="20" max="1000" step="10" value="100"></label>
+        <div class="tiles" aria-live="polite">
+          <div><span class="note">Matches</span><span class="v" id="t-total">20,000</span></div>
+          <div><span class="note">Crawl time</span><span class="v" id="t-hours">7.4 h</span></div>
+          <div><span class="note">Max per hour</span><span class="v" id="t-rate">2,700</span></div>
+        </div>
+        <p class="note">Counts one request per match. Seed and match-id calls add a little. The client adopts whatever limit Riot assigns.</p>
+      </div>
+      <div class="card chart-card">
+        <h3>Crawl hours by number of patches covered</h3>
+        <span class="note" id="chart-sub">At 4,000 matches per patch and 2,700 requests per hour.</span>
+        <div class="chart-wrap" id="cw">
+          <svg id="chart" viewBox="0 0 640 284" role="img" aria-label="Bar chart of projected crawl hours for one to ten patches"></svg>
+          <div id="tip" role="status"></div>
+        </div>
+        <button class="tglb" id="tgl" type="button" aria-expanded="false" aria-controls="dtab">Show data table</button>
+        <div id="dtab" hidden></div>
+      </div>
+    </div>
+
+    <div class="card tbl-wrap foot-tbl" style="margin-top:20px">
+      <table class="tbl">
+        <caption style="text-align:left;font:600 1.05rem var(--display);padding-bottom:14px">Projected footprint on Riot's API by phase</caption>
+        <thead><tr><th>Phase</th><th>Who calls Riot's web API</th><th>Projected volume</th></tr></thead>
+        <tbody>
+          <tr><td><b>2</b> Real data ingestion</td><td>The developer's machine, one crawl process.</td><td>At most 90% of the key's limit while running. About 20,000 matches is roughly 7 to 8 hours in total, spread over several sessions.</td></tr>
+          <tr><td><b>3</b> Model on real data</td><td>The same crawler, once per patch.</td><td>Scales with the calculator above and stops at the crawl budgets.</td></tr>
+          <tr><td><b>4</b> Live capture</td><td>Nobody. Capture would read the local client only if Riot permits it.</td><td>No added Riot web API requests.</td></tr>
+          <tr><td><b>5</b> Desktop app</td><td>Nobody. Players download signed model bundles.</td><td>Zero requests per player.</td></tr>
+          <tr><td><b>6</b> Commercial launch</td><td>Only under a production key agreed with Riot.</td><td>To be agreed, and not part of this request.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<style>
+.st-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.st-grid h3{margin-bottom:14px}
+.st-grid .mark-list li{grid-template-columns:26px 1fr}
+@media (max-width:860px){.st-grid{grid-template-columns:1fr}}
+</style>
+<section class="band" id="status">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="eyebrow">Status</span>
+      <h2>What exists today, stated plainly.</h2>
+      <p class="lead">Every number on this page is either a documented limit, a measured result on synthetic data, or labelled as illustrative.</p>
+    </div>
+    <div class="st-grid">
+      <div class="card">
+        <h3>Built and tested offline</h3>
+        <ul class="mark-list">
+          <li><span class="g add" aria-hidden="true">+</span><span>Probability model, ranking and explanations, with 184 passing tests in the final Milestone 1 state.</span></li>
+          <li><span class="g add" aria-hidden="true">+</span><span>Riot client, parser, roster loader and resumable crawler, with 87 tests that use handwritten payloads and a fake transport.</span></li>
+          <li><span class="g add" aria-hidden="true">+</span><span>Provenance guards that refuse to mix synthetic and real data, and a policy gate on live features.</span></li>
+          <li><span class="g add" aria-hidden="true">+</span><span>Ranking latency of 47 ms median on the demo roster and 261 ms on a random 170-champion model, both measured on a development machine.</span></li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Not done yet</h3>
+        <ul class="mark-list">
+          <li><span class="g del" aria-hidden="true">−</span><span>Any live request to Riot, and any validation on real games.</span></li>
+          <li><span class="g del" aria-hidden="true">−</span><span>A real source for most champion composition attributes. Data Dragon gives only damage split, frontline and range.</span></li>
+          <li><span class="g del" aria-hidden="true">−</span><span>Rank at match time. The seed tier is used as a stand-in.</span></li>
+          <li><span class="g del" aria-hidden="true">−</span><span>Live draft capture, desktop packaging and any paid tier.</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<style>
+footer{background:var(--ink);color:var(--paper);padding:56px 0 40px;margin-top:0}
+footer .wrap{display:grid;grid-template-columns:1fr;gap:40px}
+footer h2{font-size:1.5rem;color:var(--paper)}
+footer p{font-size:.9rem;opacity:.82;max-width:64ch}
+footer .legal{grid-column:1/-1;border-top:1px solid color-mix(in srgb,var(--paper) 22%,transparent);padding-top:22px;font-size:.82rem;opacity:.75}
+@media (max-width:760px){footer .wrap{grid-template-columns:1fr}}
+</style>
+<footer>
+  <div class="wrap">
+    <div>
+      <h2>Draft Diff</h2>
+      <p style="margin-top:12px">A draft intelligence tool for League of Legends, in development. This page describes the product, its planned use of Riot Games data and its roadmap. Last updated 7 December 2026.</p>
+    </div>
+    <p class="legal">Draft Diff isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc. All artwork on this page is original. Champion names in the mockup are fictional.</p>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var mpp=$('mpp'),pts=$('pts'),lim=$('lim'),tip=$('tip'),cw=$('cw'),svg=$('chart'),NS='http://www.w3.org/2000/svg';
+  var MARGIN=0.9, WINDOWS_PER_HOUR=30, MIN_PATCHES=5;
+  function fmt(n){return Math.round(n).toLocaleString('en-US')}
+  function rate(){var l=parseFloat(lim.value);if(!isFinite(l)||l<20)l=20;if(l>1000)l=1000;return l*WINDOWS_PER_HOUR*MARGIN}
+  function hours(p){return mpp.value*p/rate()}
+  function niceStep(max){var raw=max/4,pow=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/pow;var m=f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10;return m*pow}
+  function el(n,a,t){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;return e}
+  function varc(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+  function showTip(g,p){
+    var hh=hours(p);tip.textContent='';
+    var b=document.createElement('b');b.textContent=(hh<10?hh.toFixed(1):Math.round(hh))+' h';
+    var s=document.createElement('span');s.textContent=p+(p===1?' patch · ':' patches · ')+fmt(mpp.value*p)+' matches';
+    tip.appendChild(b);tip.appendChild(s);
+    var r=g.getBoundingClientRect(),w=cw.getBoundingClientRect();
+    tip.style.left=(r.left-w.left+r.width/2)+'px';tip.style.top=(r.top-w.top-8)+'px';tip.style.opacity='1';
+  }
+  function hideTip(){tip.style.opacity='0'}
+  function draw(){
+    var sel=parseInt(pts.value,10),W=640,H=284,pl=46,pr=14,pt=26,pb=48,iw=W-pl-pr,ih=H-pt-pb,slot=iw/10,bw=24;
+    var max=hours(10),step=niceStep(max),top=Math.ceil(max/step)*step;
+    function y(v){return pt+ih-(v/top)*ih}
+    svg.textContent='';
+    var band=el('rect',{x:pl+slot*(MIN_PATCHES-1),y:pt,width:slot*(10-MIN_PATCHES+1),height:ih,fill:varc('--blue-soft'),opacity:'.55'});svg.appendChild(band);
+    svg.appendChild(el('text',{x:pl+slot*(MIN_PATCHES-1)+8,y:pt+14},'Meets the 5-patch minimum'));
+    for(var v=0;v<=top+1e-9;v+=step){
+      svg.appendChild(el('line',{x1:pl,x2:W-pr,y1:y(v),y2:y(v),stroke:varc('--line'),'stroke-width':1}));
+      svg.appendChild(el('text',{x:pl-8,y:y(v)+4,'text-anchor':'end'},(step<1?v.toFixed(1):Math.round(v))+' h'));
+    }
+    for(var i=1;i<=10;i++){
+      var hh=hours(i),cx=pl+slot*(i-1)+slot/2,x=cx-bw/2,yt=y(hh),base=y(0),h=base-yt,r=Math.min(4,h);
+      var g=el('g',{'class':'bar',tabindex:'0',role:'img','aria-label':i+(i===1?' patch, ':' patches, ')+fmt(mpp.value*i)+' matches, '+hh.toFixed(1)+' hours'});
+      var d='M'+x+','+base+' L'+x+','+(yt+r)+' A'+r+','+r+' 0 0 1 '+(x+r)+','+yt+' L'+(x+bw-r)+','+yt+' A'+r+','+r+' 0 0 1 '+(x+bw)+','+(yt+r)+' L'+(x+bw)+','+base+' Z';
+      g.appendChild(el('rect',{x:cx-slot/2,y:pt,width:slot,height:ih,fill:'transparent'}));
+      g.appendChild(el('path',{d:d,fill:varc('--blue'),opacity:i===sel?'1':'.4'}));
+      (function(gg,p){gg.addEventListener('pointerenter',function(){showTip(gg.querySelector('path'),p)});gg.addEventListener('pointerleave',hideTip);gg.addEventListener('focus',function(){showTip(gg.querySelector('path'),p)});gg.addEventListener('blur',hideTip)})(g,i);
+      svg.appendChild(g);
+      svg.appendChild(el('text',{x:cx,y:base+16,'text-anchor':'middle'},String(i)));
+      if(i===sel){svg.appendChild(el('text',{x:cx,y:yt-8,'text-anchor':'middle',style:'fill:var(--ink);font-weight:500'},(hh<10?hh.toFixed(1):Math.round(hh))+' h'))}
+    }
+    svg.appendChild(el('text',{x:pl+iw/2,y:H-1,'text-anchor':'middle'},'Patches covered'));
+  }
+  function table(){
+    var box=$('dtab');box.textContent='';
+    var t=document.createElement('table'),hd=document.createElement('tr');
+    ['Patches','Matches','Crawl time (h)'].forEach(function(s){var th=document.createElement('th');th.textContent=s;hd.appendChild(th)});t.appendChild(hd);
+    for(var i=1;i<=10;i++){var tr=document.createElement('tr');[String(i),fmt(mpp.value*i),hours(i).toFixed(1)].forEach(function(s){var td=document.createElement('td');td.textContent=s;tr.appendChild(td)});t.appendChild(tr)}
+    box.appendChild(t);
+  }
+  function update(){
+    var total=mpp.value*pts.value,hh=hours(pts.value);
+    $('mpp-o').textContent=fmt(mpp.value);$('pts-o').textContent=pts.value;
+    $('t-total').textContent=fmt(total);$('t-hours').textContent=(hh<10?hh.toFixed(1):Math.round(hh))+' h';$('t-rate').textContent=fmt(rate());
+    $('chart-sub').textContent='At '+fmt(mpp.value)+' matches per patch and '+fmt(rate())+' requests per hour.';
+    draw();table();hideTip();
+  }
+  [mpp,pts,lim].forEach(function(e){e.addEventListener('input',update)});
+  $('tgl').addEventListener('click',function(){var b=$('dtab'),open=b.hidden;b.hidden=!open;this.setAttribute('aria-expanded',String(open));this.textContent=open?'Hide data table':'Show data table'});
+  if(window.matchMedia){var mq=window.matchMedia('(prefers-color-scheme: dark)');if(mq.addEventListener)mq.addEventListener('change',draw)}
+  new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  update();
+})();
+</script>
 </body>
 </html>
